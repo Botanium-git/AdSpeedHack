@@ -1,4 +1,5 @@
 name: Build AdSpeedHack
+# Public-runner smoke test: verify macos-15 job allocation without modifying Runtime.m.
 
 on:
   workflow_dispatch:
