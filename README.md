@@ -1,4 +1,11 @@
-# AdSpeedHack v1.12.0
+# AdSpeedHack v1.13.0
+
+## v1.13.0 changes
+
+- AppLovin video pacing now also matches the AppLovin page path (`/tmp/al/<id>.html`), because AppLovin plays cached local video files (v1.12.0 only matched `applovin.com/` URLs and never triggered).
+- Experiment: while a scaled playable iframe is shown and no top-document video is playing, the top document's `performance.now()` and rAF timestamps are scaled 4x as well (`Date.now()` in the top document is never scaled). Event: `top_time_scale`; probe field `top_timing.time_scale`.
+- An ad session now ends when every participating WebView has been hidden or detached for two extended-probe checks (`participant_webviews_hidden`). Moloco hides its WebView instead of removing it, which kept sessions open and wrote the next ad into the same file.
+- Logs are written under `ver.1.13.0/`.
 
 ## v1.12.0 changes
 

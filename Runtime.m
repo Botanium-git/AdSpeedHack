@@ -5,11 +5,11 @@
 #import <objc/runtime.h>
 #include <math.h>
 
-static NSString * const kAddSpeedHackVersion = @"1.12.0";
+static NSString * const kAddSpeedHackVersion = @"1.13.0";
 static NSString * const kAddSpeedHackLogDirectory = @"AdSpeedHackLogs";
-static NSString * const kAddSpeedHackVersionDirectory = @"ver.1.12.0";
-static NSString * const kAddSpeedHackLogStem = @"ASH_ver.1.12.0_log";
-static NSString * const kAddSpeedHackBatchStem = @"ASH_ver.1.12.0_batch";
+static NSString * const kAddSpeedHackVersionDirectory = @"ver.1.13.0";
+static NSString * const kAddSpeedHackLogStem = @"ASH_ver.1.13.0_log";
+static NSString * const kAddSpeedHackBatchStem = @"ASH_ver.1.13.0_batch";
 
 static dispatch_queue_t AddSpeedHackLogQueue(void)
 {
@@ -475,7 +475,7 @@ static NSString *AdSpeedHTML5Script(void)
 
         // v1.11.0 diagnostic-only: pass-through counters for timing APIs. They never change
         // delays, return values, or call order; they only count calls and record delays.
-        "function ashMakeTiming(w,wrapDate){try{"
+        "function ashMakeTiming(w,wrapDate,allowWarp){try{"
         "if(w.__ash_timing)return w.__ash_timing;"
         "var T={installed_wall_ms:Date.now(),installed_perf_ms:-1,ready_state:'',raf:0,perf_now:0,date_now:0,st:0,si:0,st_accel:0,si_accel:0,d_le20:0,d_le100:0,d_le1000:0,d_le5000:0,d_gt5000:0,max_delay:0,long_delays:[]};"
         "try{T.installed_perf_ms=(w.performance&&w.performance.now)?Math.round(w.performance.now()):-1;}catch(e){}"
@@ -490,7 +490,7 @@ static NSString *AdSpeedHTML5Script(void)
         "function vperf(r){return W.scale===1&&W.rp0===W.vp0?r:W.vp0+(r-W.rp0)*W.scale;}"
         "function vdate(r){return W.scale===1&&W.rd0===W.vd0?r:W.vd0+(r-W.rd0)*W.scale;}"
         "T.time_scale=1;T.time_scale_changes=[];"
-        "T.setScale=function(sc,why){try{if(!wrapDate||!(sc>0)||sc===W.scale)return;var rp=opn?opn.call(pf):0,rd=odn?odn.call(D):0;W.vp0=vperf(rp);W.vd0=vdate(rd);W.rp0=rp;W.rd0=rd;W.scale=sc;T.time_scale=sc;if(T.time_scale_changes.length<10)T.time_scale_changes.push({scale:sc,why:String(why||''),at:Date.now()});}catch(e){}};"
+        "T.setScale=function(sc,why){try{if(!(wrapDate||allowWarp)||!(sc>0)||sc===W.scale)return;var rp=opn?opn.call(pf):0,rd=odn?odn.call(D):0;W.vp0=vperf(rp);W.vd0=vdate(rd);W.rp0=rp;W.rd0=rd;W.scale=sc;T.time_scale=sc;if(T.time_scale_changes.length<10)T.time_scale_changes.push({scale:sc,why:String(why||''),at:Date.now()});}catch(e){}};"
         "try{var oraf=w.requestAnimationFrame;if(oraf){var nraf=function(cb){T.raf++;if(typeof cb!=='function')return oraf.call(w,cb);return oraf.call(w,function(ts){return cb(vperf(ts));});};nraf.__ash=1;w.requestAnimationFrame=nraf;}}catch(e){}"
         "try{if(opn){var npn=function(){T.perf_now++;return vperf(opn.call(pf));};npn.__ash=1;pf.now=npn;}}catch(e){}"
         "if(wrapDate){try{if(odn){var ndn=function(){T.date_now++;return Math.floor(vdate(odn.call(D)));};ndn.__ash=1;D.now=ndn;}}catch(e){}}"
@@ -508,7 +508,8 @@ static NSString *AdSpeedHTML5Script(void)
         "try{if(!d)return '';var ss=d.querySelectorAll('[src]');for(var i=0;i<ss.length;i++){var u=String(ss[i].currentSrc||ss[i].src||ss[i].getAttribute('src')||'').toLowerCase();if(u.indexOf('oe8f937c_')>=0)return 'gossip_harbor_family';if(u.indexOf('o9147b6a_')>=0)return 'voidpet_family';if(u.indexOf('o6b5ee74_')>=0)return 'meje_kyodan_family';}}catch(e){}return '';}"
         "function problemFamilyPresent(){try{var f=problemMarkerInDocument(document);if(f)return f;var fs=document.querySelectorAll('iframe');for(var i=0;i<fs.length;i++){try{f=problemMarkerInDocument(fs[i].contentDocument);if(f)return f;}catch(e){}}}catch(e){}return '';}"
         "function refreshMinimumRealTime(){try{var fam=problemFamilyPresent();if(fam&&!window.__ash_minimum_real_started_ms){window.__ash_minimum_real_started_ms=Date.now();window.__ash_minimum_real_family=fam;ashPush('minimum_real_time_started',{family:fam,minimum_ms:MINIMUM_REAL_MS});}var st=Number(window.__ash_minimum_real_started_ms||0);if(!(st>0))return false;var waiting=(Date.now()-st)<MINIMUM_REAL_MS;if(!waiting&&!window.__ash_minimum_real_released){window.__ash_minimum_real_released=true;ashPush('minimum_real_time_released',{family:window.__ash_minimum_real_family||'',elapsed_ms:Date.now()-st});}return waiting;}catch(e){return false;}}"
-        "function pacedMarkerInDocument(d){try{if(!d)return '';var vs=d.querySelectorAll('video');for(var i=0;i<vs.length;i++){var u=String(vs[i].currentSrc||vs[i].src||'').toLowerCase();if(u.indexOf('applovin.com/')>=0)return 'applovin_video';}}catch(e){}return '';}"
+        // v1.13.0: AppLovin caches creatives as local files, so also match the AppLovin page path (/tmp/al/<id>.html).
+        "function pacedMarkerInDocument(d){try{if(!d)return '';var vs=d.querySelectorAll('video');if(!vs.length)return '';var page=String(location.href||'');if(/\\/tmp\\/al\\/[^\\/]+\\.html/i.test(page))return 'applovin_video';for(var i=0;i<vs.length;i++){var u=String(vs[i].currentSrc||vs[i].src||'').toLowerCase();if(u.indexOf('applovin.com/')>=0)return 'applovin_video';}}catch(e){}return '';}"
         "function refreshPacing(){try{if(!window.__ash_pace_started_ms){var fam=pacedMarkerInDocument(document);if(!fam)return false;window.__ash_pace_started_ms=Date.now();window.__ash_pace_family=fam;ashPush('paced_playback_started',{family:fam,pace_ms:PACE_REAL_MS});}var el=Date.now()-Number(window.__ash_pace_started_ms);var on=el<PACE_REAL_MS;if(!on&&!window.__ash_pace_released){window.__ash_pace_released=true;ashPush('paced_playback_released',{family:window.__ash_pace_family||'',elapsed_ms:el});}return on;}catch(e){return false;}}"
         // Rate that makes the remaining media finish when the pacing window ends (1x..VIDEO_RATE).
         "function pacedRate(v){try{var left=Number(v.duration)-Number(v.currentTime);var wall=(PACE_REAL_MS-(Date.now()-Number(window.__ash_pace_started_ms)))/1000;if(!isFinite(left)||left<=0||!(wall>0))return VIDEO_RATE;var r=left/wall;if(!isFinite(r))return VIDEO_RATE;r=Math.ceil(r*4)/4;return Math.max(1,Math.min(VIDEO_RATE,r));}catch(e){return VIDEO_RATE;}}"
@@ -649,7 +650,7 @@ static NSString *AdSpeedHTML5Script(void)
         "try{"
         "var w=f.contentWindow,d=f.contentDocument;if(!w||!d)return false;"
         "if(w.__adspeed_iframe_runtime_v1)return true;w.__adspeed_iframe_runtime_v1=true;"
-        "var T=ashMakeTiming(w,true);"
+        "var T=ashMakeTiming(w,true,true);"
         "try{ashPush('iframe_accel_installed',{href:String(w.location.href||''),installed_perf_ms:T?T.installed_perf_ms:-1,ready_state:T?T.ready_state:''});}catch(e){}"
         "var nativeTO=w.setTimeout.bind(w),nativeIV=w.setInterval.bind(w);"
         "w.setTimeout=function(fn,delay){var args=Array.prototype.slice.call(arguments,2),x=Number(delay);if(!isFinite(x))x=0;var acc=accelerationEnabled()&&x>20;ashNoteDelay(T,'st',x,acc);if(acc)x=Math.max(4,x/TIMER_SPEED);return nativeTO(function(){if(typeof fn==='function')return fn.apply(w,args);try{return w.eval(String(fn));}catch(e){}},x);};"
@@ -667,12 +668,17 @@ static NSString *AdSpeedHTML5Script(void)
         "return true;"
         "}catch(e){return false;}"
         "}"
-        "function scanSameOriginFrames(){try{var fs=document.querySelectorAll('iframe');for(var i=0;i<fs.length;i++)installSameOriginFrameAcceleration(fs[i]);}catch(e){}}"
+        "function scanSameOriginFrames(){try{var fs=document.querySelectorAll('iframe');for(var i=0;i<fs.length;i++)installSameOriginFrameAcceleration(fs[i]);}catch(e){}refreshTopTimeScale();}"
+        // v1.13.0 experiment: AppLovin's playable timer runs in the top document on performance.now,
+        // so scale the top clock too while a scaled playable iframe is shown and no top video is playing.
+        "function refreshTopTimeScale(){try{var T=window.__ash_timing;if(!T||!T.setScale)return;var any=false,fs=document.querySelectorAll('iframe');for(var i=0;i<fs.length;i++){try{var t=fs[i].contentWindow&&fs[i].contentWindow.__ash_timing;if(t&&t.time_scale>1){any=true;break;}}catch(e){}}var vplay=false,vs=document.querySelectorAll('video');for(var j=0;j<vs.length;j++){var v=vs[j];if(!v.paused&&!v.ended){vplay=true;break;}}var want=(any&&!vplay)?PLAYABLE_TIME_SCALE:1;if(want!==T.time_scale){T.setScale(want,any?(vplay?'top_video_playing':'playable_iframe_scaled'):'no_scaled_iframe');ashPush('top_time_scale',{scale:want,playable_iframe_scaled:any,top_video_playing:vplay});}}catch(e){}}"
 
         "if(!window[KEY]){"
         "window[KEY]=true;"
         "installAsyncDiagnostics();"
-        "ashMakeTiming(window,false);"
+        // Top document: Date.now is never wrapped (this script measures real time with it);
+        // performance.now and rAF timestamps can be scaled while a playable iframe is scaled.
+        "ashMakeTiming(window,false,true);"
         "refreshMinimumRealTime();"
         "installTimerAcceleration();"
         "installVideoSeekBoost();"
@@ -1452,6 +1458,20 @@ static void InjectIntoWKWebView(WKWebView *webView, NSTimeInterval delay, NSStri
     });
 }
 
+// v1.13.0: some SDKs (Moloco) hide their WebView after the ad instead of removing it, so the
+// session stayed open and the next ad was written into the same file. End the session when every
+// participating WebView is hidden or detached.
+static void AddSpeedHackEndSessionIfParticipantsHidden(WKWebView *webView, NSString *logPath)
+{
+    if (!webView || logPath.length == 0) return;
+    if (![gAddSpeedHackAdSessionLogPath isEqualToString:logPath]) return;
+    if (![gAddSpeedHackAdSessionParticipants containsObject:webView]) return;
+    for (WKWebView *other in gAddSpeedHackAdSessionParticipants.allObjects) {
+        if (AddSpeedHackViewEffectivelyVisible(other)) return;
+    }
+    AddSpeedHackEndAdSession(@"participant_webviews_hidden");
+}
+
 static void AddSpeedHackScheduleExtendedProbe(WKWebView *webView, NSTimeInterval delay, NSString *sessionID, NSUInteger hiddenStreak)
 {
     if (!webView || delay > kAddSpeedHackExtendedProbeMax + 0.001) return;
@@ -1478,6 +1498,7 @@ static void AddSpeedHackScheduleExtendedProbe(WKWebView *webView, NSTimeInterval
                     @"probe_delay_seconds": @(delay)
                 }, logPath);
             }
+            AddSpeedHackEndSessionIfParticipantsHidden(strongWebView, logPath);
             return;
         }
         if (visible) AddSpeedHackProbeWKWebView(strongWebView, delay, sessionID);
