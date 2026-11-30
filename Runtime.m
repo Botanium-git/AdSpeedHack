@@ -5,11 +5,11 @@
 #import <objc/runtime.h>
 #include <math.h>
 
-static NSString * const kAddSpeedHackVersion = @"1.11.0";
+static NSString * const kAddSpeedHackVersion = @"1.12.0";
 static NSString * const kAddSpeedHackLogDirectory = @"AdSpeedHackLogs";
-static NSString * const kAddSpeedHackVersionDirectory = @"ver.1.11.0";
-static NSString * const kAddSpeedHackLogStem = @"ASH_ver.1.11.0_log";
-static NSString * const kAddSpeedHackBatchStem = @"ASH_ver.1.11.0_batch";
+static NSString * const kAddSpeedHackVersionDirectory = @"ver.1.12.0";
+static NSString * const kAddSpeedHackLogStem = @"ASH_ver.1.12.0_log";
+static NSString * const kAddSpeedHackBatchStem = @"ASH_ver.1.12.0_batch";
 
 static dispatch_queue_t AddSpeedHackLogQueue(void)
 {
@@ -442,6 +442,9 @@ static NSString *AdSpeedHTML5Script(void)
         "var SEEK_INTERVAL=%0.3f;"
         "var TIMER_SPEED=%0.3f;"
         "var MINIMUM_REAL_MS=25000;"
+        // v1.12.0 experiments (see NOTES.md): AppLovin video pacing and playable game-time scaling.
+        "var PACE_REAL_MS=25000;"
+        "var PLAYABLE_TIME_SCALE=4;"
         "var ENABLE_POKE=%@;"
         "var POKE_DELAY=%0.3f;"
         "var KEY='__adspeed_runtime_v2';"
@@ -478,9 +481,19 @@ static NSString *AdSpeedHTML5Script(void)
         "try{T.installed_perf_ms=(w.performance&&w.performance.now)?Math.round(w.performance.now()):-1;}catch(e){}"
         "try{T.ready_state=String((w.document&&w.document.readyState)||'');}catch(e){}"
         "w.__ash_timing=T;"
-        "try{var oraf=w.requestAnimationFrame;if(oraf){var nraf=function(cb){T.raf++;return oraf.call(w,cb);};nraf.__ash=1;w.requestAnimationFrame=nraf;}}catch(e){}"
-        "try{var pf=w.performance,opn=pf&&pf.now;if(opn){var npn=function(){T.perf_now++;return opn.call(pf);};npn.__ash=1;pf.now=npn;}}catch(e){}"
-        "if(wrapDate){try{var D=w.Date,odn=D&&D.now;if(odn){var ndn=function(){T.date_now++;return odn.call(D);};ndn.__ash=1;D.now=ndn;}}catch(e){}}"
+        // Game-time warp: virtual = base + (real - realBase) * scale. Scale stays 1 (pure pass-through)
+        // unless T.setScale() is called; only playable iframes ever call it (wrapDate === true).
+        "var pf=null,opn=null,D=null,odn=null;"
+        "try{pf=w.performance;opn=pf&&pf.now;}catch(e){}"
+        "try{D=w.Date;odn=D&&D.now;}catch(e){}"
+        "var W={scale:1,rp0:0,vp0:0,rd0:0,vd0:0};"
+        "function vperf(r){return W.scale===1&&W.rp0===W.vp0?r:W.vp0+(r-W.rp0)*W.scale;}"
+        "function vdate(r){return W.scale===1&&W.rd0===W.vd0?r:W.vd0+(r-W.rd0)*W.scale;}"
+        "T.time_scale=1;T.time_scale_changes=[];"
+        "T.setScale=function(sc,why){try{if(!wrapDate||!(sc>0)||sc===W.scale)return;var rp=opn?opn.call(pf):0,rd=odn?odn.call(D):0;W.vp0=vperf(rp);W.vd0=vdate(rd);W.rp0=rp;W.rd0=rd;W.scale=sc;T.time_scale=sc;if(T.time_scale_changes.length<10)T.time_scale_changes.push({scale:sc,why:String(why||''),at:Date.now()});}catch(e){}};"
+        "try{var oraf=w.requestAnimationFrame;if(oraf){var nraf=function(cb){T.raf++;if(typeof cb!=='function')return oraf.call(w,cb);return oraf.call(w,function(ts){return cb(vperf(ts));});};nraf.__ash=1;w.requestAnimationFrame=nraf;}}catch(e){}"
+        "try{if(opn){var npn=function(){T.perf_now++;return vperf(opn.call(pf));};npn.__ash=1;pf.now=npn;}}catch(e){}"
+        "if(wrapDate){try{if(odn){var ndn=function(){T.date_now++;return Math.floor(vdate(odn.call(D)));};ndn.__ash=1;D.now=ndn;}}catch(e){}}"
         "return T;"
         "}catch(e){return null;}}"
         "function ashNoteDelay(T,kind,d,acc){try{"
@@ -495,6 +508,11 @@ static NSString *AdSpeedHTML5Script(void)
         "try{if(!d)return '';var ss=d.querySelectorAll('[src]');for(var i=0;i<ss.length;i++){var u=String(ss[i].currentSrc||ss[i].src||ss[i].getAttribute('src')||'').toLowerCase();if(u.indexOf('oe8f937c_')>=0)return 'gossip_harbor_family';if(u.indexOf('o9147b6a_')>=0)return 'voidpet_family';if(u.indexOf('o6b5ee74_')>=0)return 'meje_kyodan_family';}}catch(e){}return '';}"
         "function problemFamilyPresent(){try{var f=problemMarkerInDocument(document);if(f)return f;var fs=document.querySelectorAll('iframe');for(var i=0;i<fs.length;i++){try{f=problemMarkerInDocument(fs[i].contentDocument);if(f)return f;}catch(e){}}}catch(e){}return '';}"
         "function refreshMinimumRealTime(){try{var fam=problemFamilyPresent();if(fam&&!window.__ash_minimum_real_started_ms){window.__ash_minimum_real_started_ms=Date.now();window.__ash_minimum_real_family=fam;ashPush('minimum_real_time_started',{family:fam,minimum_ms:MINIMUM_REAL_MS});}var st=Number(window.__ash_minimum_real_started_ms||0);if(!(st>0))return false;var waiting=(Date.now()-st)<MINIMUM_REAL_MS;if(!waiting&&!window.__ash_minimum_real_released){window.__ash_minimum_real_released=true;ashPush('minimum_real_time_released',{family:window.__ash_minimum_real_family||'',elapsed_ms:Date.now()-st});}return waiting;}catch(e){return false;}}"
+        "function pacedMarkerInDocument(d){try{if(!d)return '';var vs=d.querySelectorAll('video');for(var i=0;i<vs.length;i++){var u=String(vs[i].currentSrc||vs[i].src||'').toLowerCase();if(u.indexOf('applovin.com/')>=0)return 'applovin_video';}}catch(e){}return '';}"
+        "function refreshPacing(){try{if(!window.__ash_pace_started_ms){var fam=pacedMarkerInDocument(document);if(!fam)return false;window.__ash_pace_started_ms=Date.now();window.__ash_pace_family=fam;ashPush('paced_playback_started',{family:fam,pace_ms:PACE_REAL_MS});}var el=Date.now()-Number(window.__ash_pace_started_ms);var on=el<PACE_REAL_MS;if(!on&&!window.__ash_pace_released){window.__ash_pace_released=true;ashPush('paced_playback_released',{family:window.__ash_pace_family||'',elapsed_ms:el});}return on;}catch(e){return false;}}"
+        // Rate that makes the remaining media finish when the pacing window ends (1x..VIDEO_RATE).
+        "function pacedRate(v){try{var left=Number(v.duration)-Number(v.currentTime);var wall=(PACE_REAL_MS-(Date.now()-Number(window.__ash_pace_started_ms)))/1000;if(!isFinite(left)||left<=0||!(wall>0))return VIDEO_RATE;var r=left/wall;if(!isFinite(r))return VIDEO_RATE;r=Math.ceil(r*4)/4;return Math.max(1,Math.min(VIDEO_RATE,r));}catch(e){return VIDEO_RATE;}}"
+        "function targetRate(v){if(problemTailActive(v))return 1.0;if(refreshPacing()){var r=pacedRate(v);v.__ash_paced_rate=r;return r;}return VIDEO_RATE;}"
         "function accelerationEnabled(){refreshMinimumRealTime();return true;}"
 
         "function problemTailActive(v){"
@@ -508,7 +526,7 @@ static NSString *AdSpeedHTML5Script(void)
 
         "function applyVideo(v){"
         "if(!isVideo(v))return;"
-        "var target=problemTailActive(v)?1.0:VIDEO_RATE;"
+        "var target=targetRate(v);"
         "try{v.defaultPlaybackRate=target;}catch(e){}"
         "try{"
         "if(Math.abs((v.playbackRate||1)-target)>0.001){"
@@ -534,16 +552,20 @@ static NSString *AdSpeedHTML5Script(void)
         "try{"
         "if(!accelerationEnabled()){scan(document);return;}"
         "var vs=document.querySelectorAll('video');"
+        "var minWait=refreshMinimumRealTime();"
+        "var pacing=refreshPacing();"
         "for(var i=0;i<vs.length;i++){"
         "var v=vs[i];"
+        // v1.12.0 fix: a video paused by the minimum-real-time hold is resumed once the hold ends.
+        "if(v.__ash_held&&!minWait){v.__ash_held=false;ashPush('held_video_resumed',{src:v.currentSrc||v.src||'',current:v.currentTime||0});try{v.play();}catch(e){}}"
         "if(v.paused||v.ended)continue;"
         "if(!isFinite(v.duration)||v.duration<=0)continue;"
         "if(problemTailActive(v)){applyVideo(v);continue;}"
+        "if(pacing){applyVideo(v);continue;}"
         "var tail=Number(window.__ash_problem_tail_seconds||0);"
-        "var minWait=refreshMinimumRealTime();"
         "var safeEnd=Math.max(0,v.duration-(minWait?2.0:0.35));"
         "if(tail>0)safeEnd=Math.min(safeEnd,Math.max(0,v.duration-tail));"
-        "if(v.currentTime>=safeEnd){if(minWait){try{v.pause();}catch(e){}continue;}try{if(v.paused)v.play();}catch(e){}continue;}"
+        "if(v.currentTime>=safeEnd){if(minWait){v.__ash_held=true;try{v.pause();}catch(e){}continue;}try{if(v.paused)v.play();}catch(e){}continue;}"
         "var next=Math.min(v.currentTime+SEEK_STEP,safeEnd);"
         "if(next>v.currentTime)v.currentTime=next;"
         "}"
@@ -639,6 +661,7 @@ static NSString *AdSpeedHTML5Script(void)
         "childScan(d);"
         "try{d.addEventListener('play',function(e){childVideo(e.target);},true);d.addEventListener('playing',function(e){childVideo(e.target);},true);d.addEventListener('loadedmetadata',function(e){childVideo(e.target);},true);}catch(e){}"
         "try{new w.MutationObserver(function(rs){for(var i=0;i<rs.length;i++){var ns=rs[i].addedNodes||[];for(var j=0;j<ns.length;j++)childScan(ns[j]);}}).observe(d.documentElement||d,{childList:true,subtree:true});}catch(e){}"
+        "w.__adspeed_iframe_warp_timer=nativeIV(function(){try{if(!T||!T.setScale)return;var nc=d.querySelectorAll('canvas').length,nv=d.querySelectorAll('video').length;var want=(nc>0&&nv===0)?PLAYABLE_TIME_SCALE:1;if(want!==T.time_scale){T.setScale(want,nc>0&&nv===0?'canvas_without_video':'video_present');ashPush('playable_time_scale',{href:String(w.location.href||''),scale:want,canvas:nc,video:nv});}}catch(e){}},250);"
         "w.__adspeed_iframe_seek_timer=nativeIV(function(){try{if(!accelerationEnabled()){childScan(d);return;}var vs=d.querySelectorAll('video');for(var i=0;i<vs.length;i++){var v=vs[i];childVideo(v);if(v.paused||v.ended||!isFinite(v.duration)||v.duration<=0)continue;var safeEnd=Math.max(0,v.duration-0.35);if(v.currentTime<safeEnd)v.currentTime=Math.min(v.currentTime+SEEK_STEP,safeEnd);}}catch(e){}},SEEK_INTERVAL);"
         "try{var cs=d.querySelectorAll('canvas'),best=null,area=0;for(var i=0;i<cs.length;i++){var r=cs[i].getBoundingClientRect(),a=Math.max(0,r.width)*Math.max(0,r.height);if(a>area&&r.width>=120&&r.height>=120){best=cs[i];area=a;}}if(ENABLE_POKE&&best){nativeTO(function iframePoke(){if(!accelerationEnabled()){nativeTO(iframePoke,250);return;}try{var r=best.getBoundingClientRect(),x=r.left+r.width*0.5,y=r.top+r.height*0.5,c={bubbles:true,cancelable:true,clientX:x,clientY:y};try{best.dispatchEvent(new w.MouseEvent('mousedown',c));}catch(e){}try{best.dispatchEvent(new w.MouseEvent('mouseup',c));}catch(e){}try{best.dispatchEvent(new w.MouseEvent('click',c));}catch(e){}}catch(e){}},POKE_DELAY);}}catch(e){}"
         "return true;"
@@ -665,8 +688,8 @@ static NSString *AdSpeedHTML5Script(void)
         "var v=e.target;"
         "if(!isVideo(v))return;"
         "try{"
-        "var target=problemTailActive(v)?1.0:VIDEO_RATE;"
-        "if(Math.abs((v.playbackRate||1)-target)>0.001){"
+        "var target=targetRate(v);"
+        "if(Math.abs((v.playbackRate||1)-target)>0.05){"
         "var st=window.__adspeed_nativeSetTimeout||window.setTimeout;"
         "st(function(){applyVideo(v);},0);"
         "}"
@@ -713,6 +736,7 @@ static NSString *AdSpeedDiagnosticScript(void)
     "delay_le20:t.d_le20,delay_le100:t.d_le100,delay_le1000:t.d_le1000,delay_le5000:t.d_le5000,delay_gt5000:t.d_gt5000,max_delay:t.max_delay,long_delays:t.long_delays.slice(-40),"
     "now_perf_ms:(function(){try{return Math.round(w.performance.now());}catch(e){return -1;}})(),"
     "set_timeout_wrapped:!!(w.setTimeout&&w.setTimeout.__ash),set_interval_wrapped:!!(w.setInterval&&w.setInterval.__ash),"
+    "time_scale:t.time_scale||1,time_scale_changes:t.time_scale_changes||[],"
     "raf_wrapped:!!(w.requestAnimationFrame&&w.requestAnimationFrame.__ash),perf_now_wrapped:!!(w.performance&&w.performance.now&&w.performance.now.__ash)"
     "};}catch(e){return {timing_error:String(e)};}}"
     "var videos=[];"
@@ -830,6 +854,9 @@ static NSString *AdSpeedDiagnosticScript(void)
     "canvas_poke_applied:!!window.__adspeed_canvas_poked,"
     "async_diag_seq:(window.__ash_diag_v180&&window.__ash_diag_v180.seq)||0,"
     "top_timing:ashTimingSnapshot(window),"
+    "paced_family:String(window.__ash_pace_family||''),"
+    "paced_started_epoch_ms:window.__ash_pace_started_ms?Number(window.__ash_pace_started_ms):null,"
+    "paced_released:!!window.__ash_pace_released,"
     "document_visibility:String(document.visibilityState||''),"
     "async_diag_events:(window.__ash_diag_v180&&window.__ash_diag_v180.events)?window.__ash_diag_v180.events.slice(-80):[]"
     "};"
@@ -1234,6 +1261,9 @@ static void AddSpeedHackProbeWKWebView(WKWebView *webView, NSTimeInterval delay,
 
         NSString *currentSessionID = objc_getAssociatedObject(webView, kAddSpeedHackWKSessionKey);
         BOOL isCurrentSession = (sessionID.length > 0 && [currentSessionID isEqualToString:sessionID]);
+        // v1.12.0: one navigation often schedules injection 2-3 times in a row. Only the newest
+        // navigation session writes probes, so each probe time appears once in the log.
+        if (!isCurrentSession) return;
         record[@"current_navigation_session"] = @(isCurrentSession);
 
         NSString *nativeURL = webView.URL.absoluteString;
@@ -1550,11 +1580,23 @@ static void SwizzleInstanceMethod(Class cls, SEL originalSEL, SEL replacementSEL
 
 - (void)adspeed_setRate:(float)rate
 {
-    if (rate != 0.0f && ![objc_getAssociatedObject(self, kAddSpeedHackAVLoggedKey) boolValue]) {
+    // v1.12.0: log once per AVPlayerItem instead of once per AVPlayer, because SDKs reuse the
+    // same player for later ads (those ads were accelerated but left no log in v1.11.0).
+    AVPlayerItem *item = self.currentItem;
+    NSValue *itemKey = item ? [NSValue valueWithNonretainedObject:item] : [NSValue valueWithNonretainedObject:self];
+    NSValue *loggedKey = objc_getAssociatedObject(self, kAddSpeedHackAVLoggedKey);
+    if (rate != 0.0f && ![loggedKey isEqual:itemKey]) {
+        BOOL reusedPlayer = (loggedKey != nil);
         objc_setAssociatedObject(self,
                                  kAddSpeedHackAVLoggedKey,
-                                 @YES,
+                                 itemKey,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        NSString *itemURL = @"";
+        if ([item.asset isKindOfClass:[AVURLAsset class]]) {
+            NSURL *u = ((AVURLAsset *)item.asset).URL;
+            itemURL = u.isFileURL ? (u.lastPathComponent ?: @"") : (u.absoluteString ?: @"");
+            if (itemURL.length > 240) itemURL = [itemURL substringToIndex:240];
+        }
         NSString *logPath = AddSpeedHackEnsureAdSession(nil, YES, NO, @"avplayer_activity", nil, nil);
         if (logPath.length) {
             AddSpeedHackWriteLogToPath(@{
@@ -1563,7 +1605,10 @@ static void SwizzleInstanceMethod(Class cls, SEL originalSEL, SEL replacementSEL
                 @"ad_session_confidence": gAddSpeedHackAdSessionConfidence ?: @"high",
                 @"requested_rate": @(rate),
                 @"multiplier": @(kAVPlayerMultiplier),
-                @"applied_rate": @(rate * kAVPlayerMultiplier)
+                @"applied_rate": @(rate * kAVPlayerMultiplier),
+                @"avplayer_reused": @(reusedPlayer),
+                @"item_url": itemURL ?: @"",
+                @"item_duration_seconds": item ? @(CMTimeGetSeconds(item.duration)) : @(-1)
             }, logPath);
         }
     }

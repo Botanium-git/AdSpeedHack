@@ -1,4 +1,19 @@
-# AdSpeedHack v1.11.0
+# AdSpeedHack v1.12.0
+
+## v1.12.0 changes
+
+Experiments (based on v1.11.0 device logs; see NOTES.md):
+- AppLovin video pacing: when a video from `applovin.com/` is present, the video is not seeked; its playbackRate is set so the remaining media finishes when 25 s of real time have passed since detection (1x–16x, rounded up to 0.25). Events: `paced_playback_started` / `paced_playback_released`.
+- Playable game-time scaling: inside a same-origin iframe that has a canvas and no video, `Date.now()`, `performance.now()` and requestAnimationFrame timestamps run 4x (continuous, monotonic). Turns back to 1x if a video appears. `new Date()` is not scaled. Event: `playable_time_scale`; probe field `iframes[].timing.time_scale`.
+
+Fixes:
+- A video paused by the minimum-real-time hold is resumed when the hold ends (`held_video_resumed`).
+- Probes are written only for the newest navigation session of a WebView, so each probe time appears once.
+- AVPlayer acceleration is logged once per AVPlayerItem (was once per AVPlayer), with `item_url`, `item_duration_seconds`, `avplayer_reused`.
+
+Logs are written under `ver.1.12.0/`.
+
+## v1.11.0
 
 v1.11.0 is a diagnostic-only release. Acceleration behavior is the same as v1.10.0.
 
@@ -8,7 +23,6 @@ v1.11.0 is a diagnostic-only release. Acceleration behavior is the same as v1.10
 - Each probe records `probe_phase`, `native_window_attached`, `native_effectively_visible`, `document_visibility`.
 - Timing counters (pass-through, no change to delays or return values) in the top document (`top_timing`) and in each same-origin iframe (`iframes[].timing`): calls to `requestAnimationFrame`, `performance.now`, `Date.now` (iframes only), `setTimeout` / `setInterval` with original delay buckets and the last 40 delays over 1 s, plus whether each wrapper is still installed.
 - `iframe_accel_installed` async event records when the iframe acceleration was installed, including the iframe's own `performance.now()` at that moment.
-- Logs are written under `ver.1.11.0/`.
 
 ## v1.10.0
 
