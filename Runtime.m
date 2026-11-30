@@ -1,14 +1,15 @@
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
 #import <WebKit/WebKit.h>
+#import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #include <math.h>
 
-static NSString * const kAddSpeedHackVersion = @"1.10.0";
+static NSString * const kAddSpeedHackVersion = @"1.11.0";
 static NSString * const kAddSpeedHackLogDirectory = @"AdSpeedHackLogs";
-static NSString * const kAddSpeedHackVersionDirectory = @"ver.1.10.0";
-static NSString * const kAddSpeedHackLogStem = @"ASH_ver.1.10.0_log";
-static NSString * const kAddSpeedHackBatchStem = @"ASH_ver.1.10.0_batch";
+static NSString * const kAddSpeedHackVersionDirectory = @"ver.1.11.0";
+static NSString * const kAddSpeedHackLogStem = @"ASH_ver.1.11.0_log";
+static NSString * const kAddSpeedHackBatchStem = @"ASH_ver.1.11.0_batch";
 
 static dispatch_queue_t AddSpeedHackLogQueue(void)
 {
@@ -469,6 +470,27 @@ static NSString *AdSpeedHTML5Script(void)
         "return !!v && String(v.tagName).toUpperCase()==='VIDEO';"
         "}"
 
+        // v1.11.0 diagnostic-only: pass-through counters for timing APIs. They never change
+        // delays, return values, or call order; they only count calls and record delays.
+        "function ashMakeTiming(w,wrapDate){try{"
+        "if(w.__ash_timing)return w.__ash_timing;"
+        "var T={installed_wall_ms:Date.now(),installed_perf_ms:-1,ready_state:'',raf:0,perf_now:0,date_now:0,st:0,si:0,st_accel:0,si_accel:0,d_le20:0,d_le100:0,d_le1000:0,d_le5000:0,d_gt5000:0,max_delay:0,long_delays:[]};"
+        "try{T.installed_perf_ms=(w.performance&&w.performance.now)?Math.round(w.performance.now()):-1;}catch(e){}"
+        "try{T.ready_state=String((w.document&&w.document.readyState)||'');}catch(e){}"
+        "w.__ash_timing=T;"
+        "try{var oraf=w.requestAnimationFrame;if(oraf){var nraf=function(cb){T.raf++;return oraf.call(w,cb);};nraf.__ash=1;w.requestAnimationFrame=nraf;}}catch(e){}"
+        "try{var pf=w.performance,opn=pf&&pf.now;if(opn){var npn=function(){T.perf_now++;return opn.call(pf);};npn.__ash=1;pf.now=npn;}}catch(e){}"
+        "if(wrapDate){try{var D=w.Date,odn=D&&D.now;if(odn){var ndn=function(){T.date_now++;return odn.call(D);};ndn.__ash=1;D.now=ndn;}}catch(e){}}"
+        "return T;"
+        "}catch(e){return null;}}"
+        "function ashNoteDelay(T,kind,d,acc){try{"
+        "if(!T)return;"
+        "if(kind==='st'){T.st++;if(acc)T.st_accel++;}else{T.si++;if(acc)T.si_accel++;}"
+        "if(d<=20)T.d_le20++;else if(d<=100)T.d_le100++;else if(d<=1000)T.d_le1000++;else if(d<=5000)T.d_le5000++;else T.d_gt5000++;"
+        "if(d>T.max_delay)T.max_delay=d;"
+        "if(d>1000&&T.long_delays.length<40)T.long_delays.push({k:kind,d:Math.round(d),at:Date.now()});"
+        "}catch(e){}}"
+
         "function problemMarkerInDocument(d){"
         "try{if(!d)return '';var ss=d.querySelectorAll('[src]');for(var i=0;i<ss.length;i++){var u=String(ss[i].currentSrc||ss[i].src||ss[i].getAttribute('src')||'').toLowerCase();if(u.indexOf('oe8f937c_')>=0)return 'gossip_harbor_family';if(u.indexOf('o9147b6a_')>=0)return 'voidpet_family';if(u.indexOf('o6b5ee74_')>=0)return 'meje_kyodan_family';}}catch(e){}return '';}"
         "function problemFamilyPresent(){try{var f=problemMarkerInDocument(document);if(f)return f;var fs=document.querySelectorAll('iframe');for(var i=0;i<fs.length;i++){try{f=problemMarkerInDocument(fs[i].contentDocument);if(f)return f;}catch(e){}}}catch(e){}return '';}"
@@ -541,23 +563,29 @@ static NSString *AdSpeedHTML5Script(void)
         "var args=Array.prototype.slice.call(arguments,2);"
         "var d=Number(delay);"
         "if(!isFinite(d))d=0;"
-        "if(accelerationEnabled()&&d>20)d=Math.max(4,d/TIMER_SPEED);"
+        "var acc=accelerationEnabled()&&d>20;"
+        "ashNoteDelay(window.__ash_timing,'st',d,acc);"
+        "if(acc)d=Math.max(4,d/TIMER_SPEED);"
         "return nativeSetTimeout(function(){"
         "if(typeof fn==='function')return fn.apply(window,args);"
         "try{return (0,eval)(String(fn));}catch(e){}"
         "},d);"
         "};"
+        "window.setTimeout.__ash=1;"
 
         "window.setInterval=function(fn,delay){"
         "var args=Array.prototype.slice.call(arguments,2);"
         "var d=Number(delay);"
         "if(!isFinite(d))d=0;"
-        "if(accelerationEnabled()&&d>20)d=Math.max(8,d/TIMER_SPEED);"
+        "var acc=accelerationEnabled()&&d>20;"
+        "ashNoteDelay(window.__ash_timing,'si',d,acc);"
+        "if(acc)d=Math.max(8,d/TIMER_SPEED);"
         "return nativeSetInterval(function(){"
         "if(typeof fn==='function')return fn.apply(window,args);"
         "try{return (0,eval)(String(fn));}catch(e){}"
         "},d);"
         "};"
+        "window.setInterval.__ash=1;"
         "}"
 
         "function findPlayableCanvas(){"
@@ -599,9 +627,13 @@ static NSString *AdSpeedHTML5Script(void)
         "try{"
         "var w=f.contentWindow,d=f.contentDocument;if(!w||!d)return false;"
         "if(w.__adspeed_iframe_runtime_v1)return true;w.__adspeed_iframe_runtime_v1=true;"
+        "var T=ashMakeTiming(w,true);"
+        "try{ashPush('iframe_accel_installed',{href:String(w.location.href||''),installed_perf_ms:T?T.installed_perf_ms:-1,ready_state:T?T.ready_state:''});}catch(e){}"
         "var nativeTO=w.setTimeout.bind(w),nativeIV=w.setInterval.bind(w);"
-        "w.setTimeout=function(fn,delay){var args=Array.prototype.slice.call(arguments,2),x=Number(delay);if(!isFinite(x))x=0;if(accelerationEnabled()&&x>20)x=Math.max(4,x/TIMER_SPEED);return nativeTO(function(){if(typeof fn==='function')return fn.apply(w,args);try{return w.eval(String(fn));}catch(e){}},x);};"
-        "w.setInterval=function(fn,delay){var args=Array.prototype.slice.call(arguments,2),x=Number(delay);if(!isFinite(x))x=0;if(accelerationEnabled()&&x>20)x=Math.max(8,x/TIMER_SPEED);return nativeIV(function(){if(typeof fn==='function')return fn.apply(w,args);try{return w.eval(String(fn));}catch(e){}},x);};"
+        "w.setTimeout=function(fn,delay){var args=Array.prototype.slice.call(arguments,2),x=Number(delay);if(!isFinite(x))x=0;var acc=accelerationEnabled()&&x>20;ashNoteDelay(T,'st',x,acc);if(acc)x=Math.max(4,x/TIMER_SPEED);return nativeTO(function(){if(typeof fn==='function')return fn.apply(w,args);try{return w.eval(String(fn));}catch(e){}},x);};"
+        "w.setTimeout.__ash=1;"
+        "w.setInterval=function(fn,delay){var args=Array.prototype.slice.call(arguments,2),x=Number(delay);if(!isFinite(x))x=0;var acc=accelerationEnabled()&&x>20;ashNoteDelay(T,'si',x,acc);if(acc)x=Math.max(8,x/TIMER_SPEED);return nativeIV(function(){if(typeof fn==='function')return fn.apply(w,args);try{return w.eval(String(fn));}catch(e){}},x);};"
+        "w.setInterval.__ash=1;"
         "function childVideo(v){try{if(!v||String(v.tagName).toUpperCase()!=='VIDEO')return;var rr=accelerationEnabled()?VIDEO_RATE:1.0;v.defaultPlaybackRate=rr;if(Math.abs((v.playbackRate||1)-rr)>0.001)v.playbackRate=rr;}catch(e){}}"
         "function childScan(root){try{if(!root)return;if(root.nodeType===1&&String(root.tagName).toUpperCase()==='VIDEO')childVideo(root);if(root.querySelectorAll){var vs=root.querySelectorAll('video');for(var i=0;i<vs.length;i++)childVideo(vs[i]);var fs=root.querySelectorAll('iframe');for(var j=0;j<fs.length;j++)installSameOriginFrameAcceleration(fs[j]);}}catch(e){}}"
         "childScan(d);"
@@ -617,6 +649,7 @@ static NSString *AdSpeedHTML5Script(void)
         "if(!window[KEY]){"
         "window[KEY]=true;"
         "installAsyncDiagnostics();"
+        "ashMakeTiming(window,false);"
         "refreshMinimumRealTime();"
         "installTimerAcceleration();"
         "installVideoSeekBoost();"
@@ -674,6 +707,14 @@ static NSString *AdSpeedDiagnosticScript(void)
 {
     return @"(function(){"
     "try{"
+    "function ashTimingSnapshot(w){try{var t=w&&w.__ash_timing;if(!t)return null;return {"
+    "installed_wall_ms:t.installed_wall_ms,installed_perf_ms:t.installed_perf_ms,ready_state:t.ready_state,"
+    "raf:t.raf,perf_now:t.perf_now,date_now:t.date_now,set_timeout:t.st,set_interval:t.si,set_timeout_accelerated:t.st_accel,set_interval_accelerated:t.si_accel,"
+    "delay_le20:t.d_le20,delay_le100:t.d_le100,delay_le1000:t.d_le1000,delay_le5000:t.d_le5000,delay_gt5000:t.d_gt5000,max_delay:t.max_delay,long_delays:t.long_delays.slice(-40),"
+    "now_perf_ms:(function(){try{return Math.round(w.performance.now());}catch(e){return -1;}})(),"
+    "set_timeout_wrapped:!!(w.setTimeout&&w.setTimeout.__ash),set_interval_wrapped:!!(w.setInterval&&w.setInterval.__ash),"
+    "raf_wrapped:!!(w.requestAnimationFrame&&w.requestAnimationFrame.__ash),perf_now_wrapped:!!(w.performance&&w.performance.now&&w.performance.now.__ash)"
+    "};}catch(e){return {timing_error:String(e)};}}"
     "var videos=[];"
     "var vs=document.querySelectorAll('video');"
     "for(var i=0;i<vs.length;i++){"
@@ -746,6 +787,7 @@ static NSString *AdSpeedDiagnosticScript(void)
     "child_video_count:childVideoCount,"
     "child_canvas_count:childCanvasCount,"
     "child_iframe_count:childIframeCount,"
+    "timing:(function(){try{return sameOrigin?ashTimingSnapshot(f.contentWindow):null;}catch(e){return null;}})(),"
     "width:r?Number(r.width):null,"
     "height:r?Number(r.height):null"
     "});"
@@ -787,6 +829,8 @@ static NSString *AdSpeedDiagnosticScript(void)
     "video_seek_installed:!!window.__adspeed_seek_timer,"
     "canvas_poke_applied:!!window.__adspeed_canvas_poked,"
     "async_diag_seq:(window.__ash_diag_v180&&window.__ash_diag_v180.seq)||0,"
+    "top_timing:ashTimingSnapshot(window),"
+    "document_visibility:String(document.visibilityState||''),"
     "async_diag_events:(window.__ash_diag_v180&&window.__ash_diag_v180.events)?window.__ash_diag_v180.events.slice(-80):[]"
     "};"
     "}catch(e){return {diagnostic_error:String(e)};}"
@@ -1157,6 +1201,23 @@ static NSString *AddSpeedHackKnownProblemFamilyFromRecord(NSDictionary *record)
     return nil;
 }
 
+// v1.11.0 diagnostic-only: extended probes keep observing after the initial schedule
+// (which ends at 25 s) so the end of the ad and post-release state reach the log.
+// They only run the diagnostic script; they never inject or re-run the acceleration script.
+static const NSTimeInterval kAddSpeedHackExtendedProbeStart = 30.0;
+static const NSTimeInterval kAddSpeedHackExtendedProbeInterval = 5.0;
+static const NSTimeInterval kAddSpeedHackExtendedProbeMax = 180.0;
+static const NSUInteger kAddSpeedHackExtendedProbeHiddenLimit = 2;
+
+static BOOL AddSpeedHackViewEffectivelyVisible(UIView *view)
+{
+    if (!view || !view.window) return NO;
+    for (UIView *v = view; v; v = v.superview) {
+        if (v.hidden || v.alpha < 0.01) return NO;
+    }
+    return YES;
+}
+
 static void AddSpeedHackProbeWKWebView(WKWebView *webView, NSTimeInterval delay, NSString *sessionID)
 {
     if (!webView) return;
@@ -1166,6 +1227,9 @@ static void AddSpeedHackProbeWKWebView(WKWebView *webView, NSTimeInterval delay,
         NSMutableDictionary *record = [NSMutableDictionary dictionary];
         record[@"event"] = @"wk_probe";
         record[@"probe_delay_seconds"] = @(delay);
+        record[@"probe_phase"] = (delay > kProbeDelays[kProbeDelayCount - 1] + 0.001) ? @"extended" : @"initial";
+        record[@"native_window_attached"] = @(webView.window != nil);
+        record[@"native_effectively_visible"] = @(AddSpeedHackViewEffectivelyVisible(webView));
         record[@"session_id"] = sessionID ?: @"";
 
         NSString *currentSessionID = objc_getAssociatedObject(webView, kAddSpeedHackWKSessionKey);
@@ -1333,7 +1397,7 @@ static void AddSpeedHackProbeWKWebView(WKWebView *webView, NSTimeInterval delay,
             AddSpeedHackWriteLogToPath(record, logPath);
         }
 
-        if (delay >= kProbeDelays[kProbeDelayCount - 1] && isCurrentSession && logStarted) {
+        if (fabs(delay - kProbeDelays[kProbeDelayCount - 1]) < 0.001 && isCurrentSession && logStarted) {
             BOOL everSawHandledSurface = [objc_getAssociatedObject(webView, kAddSpeedHackWKHandledSurfaceKey) boolValue];
             AddSpeedHackWriteLogToPath(@{
                 @"event": @"wk_coverage_summary",
@@ -1355,6 +1419,53 @@ static void InjectIntoWKWebView(WKWebView *webView, NSTimeInterval delay, NSStri
                   completionHandler:^(__unused id result, __unused NSError *error) {
             AddSpeedHackProbeWKWebView(webView, delay, sessionID);
         }];
+    });
+}
+
+static void AddSpeedHackScheduleExtendedProbe(WKWebView *webView, NSTimeInterval delay, NSString *sessionID, NSUInteger hiddenStreak)
+{
+    if (!webView || delay > kAddSpeedHackExtendedProbeMax + 0.001) return;
+    __weak WKWebView *weakWebView = webView;
+    NSTimeInterval wait = (delay <= kAddSpeedHackExtendedProbeStart + 0.001)
+        ? (kAddSpeedHackExtendedProbeStart - kProbeDelays[kProbeDelayCount - 1])
+        : kAddSpeedHackExtendedProbeInterval;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        WKWebView *strongWebView = weakWebView;
+        if (!strongWebView) return;
+        NSString *currentSessionID = objc_getAssociatedObject(strongWebView, kAddSpeedHackWKSessionKey);
+        if (![currentSessionID isEqualToString:sessionID]) return; // a newer navigation owns this WebView
+        NSString *logPath = AddSpeedHackLogPathForWebView(strongWebView, NO);
+
+        BOOL visible = AddSpeedHackViewEffectivelyVisible(strongWebView);
+        NSUInteger streak = visible ? 0 : hiddenStreak + 1;
+        if (streak >= kAddSpeedHackExtendedProbeHiddenLimit) {
+            if (logPath.length) {
+                AddSpeedHackWriteLogToPath(@{
+                    @"event": @"wk_extended_probe_stopped",
+                    @"session_id": sessionID ?: @"",
+                    @"ad_session_id": gAddSpeedHackAdSessionID ?: @"",
+                    @"stop_reason": strongWebView.window ? @"webview_hidden" : @"webview_detached_from_window",
+                    @"probe_delay_seconds": @(delay)
+                }, logPath);
+            }
+            return;
+        }
+        if (visible) AddSpeedHackProbeWKWebView(strongWebView, delay, sessionID);
+
+        NSTimeInterval next = delay + kAddSpeedHackExtendedProbeInterval;
+        if (next > kAddSpeedHackExtendedProbeMax + 0.001) {
+            if (logPath.length) {
+                AddSpeedHackWriteLogToPath(@{
+                    @"event": @"wk_extended_probe_stopped",
+                    @"session_id": sessionID ?: @"",
+                    @"ad_session_id": gAddSpeedHackAdSessionID ?: @"",
+                    @"stop_reason": @"max_duration_reached",
+                    @"probe_delay_seconds": @(delay)
+                }, logPath);
+            }
+            return;
+        }
+        AddSpeedHackScheduleExtendedProbe(strongWebView, next, sessionID, streak);
     });
 }
 
@@ -1397,6 +1508,9 @@ static void ScheduleWKWebViewInjection(WKWebView *webView, BOOL beginNewAd, NSSt
             ^{
                 WKWebView *strongWebView = weakWebView;
                 if (strongWebView) InjectIntoWKWebView(strongWebView, delay, sessionID);
+                if (strongWebView && i == kProbeDelayCount - 1) {
+                    AddSpeedHackScheduleExtendedProbe(strongWebView, kAddSpeedHackExtendedProbeStart, sessionID, 0);
+                }
             }
         );
     }

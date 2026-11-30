@@ -7,6 +7,6 @@ LIBRARY_NAME = AdSpeedHack
 
 AdSpeedHack_FILES = Runtime.m
 AdSpeedHack_CFLAGS = -fobjc-arc
-AdSpeedHack_FRAMEWORKS = Foundation AVFoundation WebKit
+AdSpeedHack_FRAMEWORKS = Foundation AVFoundation WebKit UIKit
 
 include $(THEOS_MAKE_PATH)/library.mk

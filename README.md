@@ -1,6 +1,16 @@
-# AdSpeedHack v1.10.0
+# AdSpeedHack v1.11.0
 
-v1.10.0 changes only the targeted problem-ad timing and session/log continuity logic.
+v1.11.0 is a diagnostic-only release. Acceleration behavior is the same as v1.10.0.
+
+## v1.11.0 diagnostics
+
+- Extended probes: after the initial probes (0–25 s), the diagnostic script keeps running every 5 s up to 180 s while the WebView is visible. Extended probes do not inject or re-run the acceleration script. They stop when the WebView is hidden/detached for two checks in a row (`wk_extended_probe_stopped`).
+- Each probe records `probe_phase`, `native_window_attached`, `native_effectively_visible`, `document_visibility`.
+- Timing counters (pass-through, no change to delays or return values) in the top document (`top_timing`) and in each same-origin iframe (`iframes[].timing`): calls to `requestAnimationFrame`, `performance.now`, `Date.now` (iframes only), `setTimeout` / `setInterval` with original delay buckets and the last 40 delays over 1 s, plus whether each wrapper is still installed.
+- `iframe_accel_installed` async event records when the iframe acceleration was installed, including the iframe's own `performance.now()` at that moment.
+- Logs are written under `ver.1.11.0/`.
+
+## v1.10.0
 
 ## Runtime behavior
 
