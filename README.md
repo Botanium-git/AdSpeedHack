@@ -1,4 +1,10 @@
-# AdSpeedHack v1.13.0
+# AdSpeedHack v1.14.0
+
+## v1.14.0 changes
+
+- Diagnostic: `native_view_snapshot` event (probe 3 s, 12 s, 25 s, then every 10 s of extended probes) with the native view tree of the ad window: class, frame in window coordinates, hidden/alpha, label/button text or accessibility label, tappable. The inside of WKWebViews is skipped. Purpose: find native UI that JavaScript cannot see (AppLovin's countdown).
+- Session end: when a participating WebView is removed or detached and no remaining participant is visible, the session ends after the 6 s grace (`remaining_participants_hidden`). Before, a hidden Moloco WebView kept the session open across ads.
+- Logs are written under `ver.1.14.0/`. Acceleration behavior is the same as v1.13.0.
 
 ## v1.13.0 changes
 

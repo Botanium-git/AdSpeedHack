@@ -5,11 +5,11 @@
 #import <objc/runtime.h>
 #include <math.h>
 
-static NSString * const kAddSpeedHackVersion = @"1.13.0";
+static NSString * const kAddSpeedHackVersion = @"1.14.0";
 static NSString * const kAddSpeedHackLogDirectory = @"AdSpeedHackLogs";
-static NSString * const kAddSpeedHackVersionDirectory = @"ver.1.13.0";
-static NSString * const kAddSpeedHackLogStem = @"ASH_ver.1.13.0_log";
-static NSString * const kAddSpeedHackBatchStem = @"ASH_ver.1.13.0_batch";
+static NSString * const kAddSpeedHackVersionDirectory = @"ver.1.14.0";
+static NSString * const kAddSpeedHackLogStem = @"ASH_ver.1.14.0_log";
+static NSString * const kAddSpeedHackBatchStem = @"ASH_ver.1.14.0_batch";
 
 static dispatch_queue_t AddSpeedHackLogQueue(void)
 {
@@ -1251,6 +1251,43 @@ static BOOL AddSpeedHackViewEffectivelyVisible(UIView *view)
     return YES;
 }
 
+// v1.14.0 diagnostic-only: snapshot of the native view tree around the ad (class, frame, text),
+// to find UI that JavaScript cannot see, such as a native countdown or close button.
+// The inside of every WKWebView is skipped. Hidden subtrees are listed but not descended.
+static void AddSpeedHackCollectNativeViews(UIView *view, NSUInteger depth, NSMutableArray *out, NSUInteger limit)
+{
+    if (!view || out.count >= limit || depth > 40) return;
+    NSMutableDictionary *entry = [NSMutableDictionary dictionary];
+    entry[@"d"] = @(depth);
+    entry[@"cls"] = NSStringFromClass([view class]) ?: @"";
+    CGRect f = [view convertRect:view.bounds toView:nil];
+    entry[@"frame"] = [NSString stringWithFormat:@"%.0f,%.0f,%.0f,%.0f", f.origin.x, f.origin.y, f.size.width, f.size.height];
+    if (view.hidden) entry[@"hidden"] = @YES;
+    if (view.alpha < 0.999) entry[@"alpha"] = @(round(view.alpha * 100) / 100.0);
+    NSString *text = nil;
+    if ([view isKindOfClass:[UILabel class]]) text = ((UILabel *)view).text;
+    else if ([view isKindOfClass:[UIButton class]]) text = [((UIButton *)view) currentTitle];
+    if (text.length == 0) text = view.accessibilityLabel;
+    if (text.length > 0) entry[@"text"] = text.length > 60 ? [text substringToIndex:60] : text;
+    if (view.userInteractionEnabled && ([view isKindOfClass:[UIControl class]] || view.gestureRecognizers.count > 0)) entry[@"tappable"] = @YES;
+    [out addObject:entry];
+    if (view.hidden || [view isKindOfClass:[WKWebView class]]) return;
+    for (UIView *sub in view.subviews) {
+        if (out.count >= limit) break;
+        AddSpeedHackCollectNativeViews(sub, depth + 1, out, limit);
+    }
+}
+
+static BOOL AddSpeedHackShouldSnapshotNativeViews(NSTimeInterval delay)
+{
+    static const NSTimeInterval kSnapshotDelays[] = {3.0, 12.0, 25.0};
+    for (size_t i = 0; i < sizeof(kSnapshotDelays) / sizeof(kSnapshotDelays[0]); i++) {
+        if (fabs(delay - kSnapshotDelays[i]) < 0.001) return YES;
+    }
+    // Extended probes: every 10 s.
+    return (delay > 25.001 && fabs(fmod(delay, 10.0)) < 0.001);
+}
+
 static void AddSpeedHackProbeWKWebView(WKWebView *webView, NSTimeInterval delay, NSString *sessionID)
 {
     if (!webView) return;
@@ -1431,6 +1468,19 @@ static void AddSpeedHackProbeWKWebView(WKWebView *webView, NSTimeInterval delay,
                 }, logPath);
             }
             AddSpeedHackWriteLogToPath(record, logPath);
+            if (AddSpeedHackShouldSnapshotNativeViews(delay) && webView.window) {
+                NSMutableArray *views = [NSMutableArray array];
+                AddSpeedHackCollectNativeViews(webView.window, 0, views, 250);
+                AddSpeedHackWriteLogToPath(@{
+                    @"event": @"native_view_snapshot",
+                    @"session_id": sessionID ?: @"",
+                    @"ad_session_id": gAddSpeedHackAdSessionID ?: @"",
+                    @"probe_delay_seconds": @(delay),
+                    @"native_page_url": webView.URL.absoluteString ?: @"",
+                    @"view_count": @(views.count),
+                    @"views": views
+                }, logPath);
+            }
         }
 
         if (fabs(delay - kProbeDelays[kProbeDelayCount - 1]) < 0.001 && isCurrentSession && logStarted) {
@@ -1461,6 +1511,14 @@ static void InjectIntoWKWebView(WKWebView *webView, NSTimeInterval delay, NSStri
 // v1.13.0: some SDKs (Moloco) hide their WebView after the ad instead of removing it, so the
 // session stayed open and the next ad was written into the same file. End the session when every
 // participating WebView is hidden or detached.
+static BOOL AddSpeedHackSessionHasVisibleParticipant(void)
+{
+    for (WKWebView *other in gAddSpeedHackAdSessionParticipants.allObjects) {
+        if (AddSpeedHackViewEffectivelyVisible(other)) return YES;
+    }
+    return NO;
+}
+
 static void AddSpeedHackEndSessionIfParticipantsHidden(WKWebView *webView, NSString *logPath)
 {
     if (!webView || logPath.length == 0) return;
@@ -1699,6 +1757,23 @@ static void SwizzleInstanceMethod(Class cls, SEL originalSEL, SEL replacementSEL
     return navigation;
 }
 
+// v1.14.0: a session also ends when the remaining participants are all hidden (Moloco keeps its
+// hidden WebView as a participant, which kept the session open across several ads).
+static void AddSpeedHackScheduleEndIfNoVisibleParticipants(NSString *path, NSString *reason)
+{
+    if (path.length == 0 || ![path isEqualToString:gAddSpeedHackAdSessionLogPath]) return;
+    if (AddSpeedHackSessionHasVisibleParticipant()) return;
+    if (gAddSpeedHackAdSessionEmptySinceTime > 0) return; // already waiting
+    NSTimeInterval emptySince = AddSpeedHackNow();
+    gAddSpeedHackAdSessionEmptySinceTime = emptySince;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kAddSpeedHackSessionRemovalGraceSeconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        BOOL sameEmptyGeneration = (gAddSpeedHackAdSessionEmptySinceTime > 0 && fabs(gAddSpeedHackAdSessionEmptySinceTime - emptySince) < 0.001);
+        if (!sameEmptyGeneration || ![path isEqualToString:gAddSpeedHackAdSessionLogPath]) return;
+        if (AddSpeedHackSessionHasVisibleParticipant()) { gAddSpeedHackAdSessionEmptySinceTime = 0; return; }
+        AddSpeedHackEndAdSession(gAddSpeedHackAdSessionParticipants.allObjects.count == 0 ? @"last_participating_webview_removed" : reason);
+    });
+}
+
 - (void)adspeed_removeFromSuperview
 {
     BOOL wasParticipant = [objc_getAssociatedObject(self, kAddSpeedHackWKParticipantKey) boolValue];
@@ -1712,16 +1787,7 @@ static void SwizzleInstanceMethod(Class cls, SEL originalSEL, SEL replacementSEL
             @"ad_session_id": gAddSpeedHackAdSessionID ?: @"",
             @"native_page_url": self.URL.absoluteString ?: @""
         }, path);
-        if (gAddSpeedHackAdSessionParticipants.allObjects.count == 0) {
-            NSTimeInterval emptySince = AddSpeedHackNow();
-            gAddSpeedHackAdSessionEmptySinceTime = emptySince;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kAddSpeedHackSessionRemovalGraceSeconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                BOOL sameEmptyGeneration = (gAddSpeedHackAdSessionEmptySinceTime > 0 && fabs(gAddSpeedHackAdSessionEmptySinceTime - emptySince) < 0.001);
-                if (sameEmptyGeneration && gAddSpeedHackAdSessionParticipants.allObjects.count == 0 && [path isEqualToString:gAddSpeedHackAdSessionLogPath]) {
-                    AddSpeedHackEndAdSession(@"last_participating_webview_removed");
-                }
-            });
-        }
+        AddSpeedHackScheduleEndIfNoVisibleParticipants(path, @"remaining_participants_hidden");
     }
 }
 
@@ -1736,6 +1802,7 @@ static void SwizzleInstanceMethod(Class cls, SEL originalSEL, SEL replacementSEL
             @"ad_session_id": gAddSpeedHackAdSessionID ?: @"",
             @"native_page_url": self.URL.absoluteString ?: @""
         }, path);
+        AddSpeedHackScheduleEndIfNoVisibleParticipants(path, @"remaining_participants_hidden");
     }
 }
 @end
