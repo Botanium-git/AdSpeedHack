@@ -74,7 +74,26 @@
 | Meje Kyodan | `o6b5ee74_` | 同上 |
 | それ以外 | — | 全速で早送り |
 
-> 各ファミリーで「何秒なら通るか」「何で失敗と判定されているか」はまだ分かっていない。ログをもらったらここに追記する。
+> 各ファミリーで「何秒なら通るか」「何で失敗と判定されているか」はまだ分かっていない。
+> 2026-11-30 時点でユーザーの環境では上の 3 ファミリーの広告は出てこなくなっている。
+
+### Unity Ads の Luna プレイアブル（2026-11-30 のログ 3 本から）
+
+対象アプリ: `com.frogmindgames.rumblestars`。3 本とも Unity Ads の `ad-viewer.v1.78.1-ad-viewer.html` の中で表示されていた。
+
+| ログ | ユーザーの症状 | ログで見えたこと [事実] |
+|---|---|---|
+| 成功 | 成功 | 60 秒の mp4 が 16 倍速で約 2 秒で `ended`。その後のプレイアブルはログに出ていない |
+| ねこ | 動画はスキップされるが、その後のプレイ時間が長い | `ad_flow_type: video+playable`。60 秒の動画は数秒で `ended`。その後 `about:srcdoc` の同一オリジン iframe（canvas 1 枚）で Luna プレイアブル（`lunaPlayableAnalytic` の initialized → started → displayed）が始まる |
+| toby | 早送りが効かない | 動画なし。最初から `about:srcdoc` の同一オリジン iframe（canvas 2→5 枚）のプレイアブル |
+
+- [事実] プレイアブルの iframe には加速処理が入っている（`iframe_acceleration_installed_count: 1`）。それでも体感では速くなっていない
+- [事実] top document の canvas は 0 枚なので、top 側の canvas タップ（poke）は動いていない。iframe 側の poke が動いたかはログに出ない
+- [事実] 3 本とも `ad_session_ended` がない。広告を閉じた時刻がログに残っていない（WebView が `removeFromSuperview` で外されていない可能性）
+- [仮説] Luna のゲームループが `requestAnimationFrame` と `performance.now()` で時間を測っていて、`setTimeout` / `setInterval` の加速では速くならない
+- [仮説] 閉じるボタンが出るまでの時間を、プレイアブルではなく ad-viewer（top document）か SDK 本体が管理している
+- [仮説] プレイアブルが加速処理より先に `setTimeout` を自分の変数に取っておいていて、差し替えが効いていない
+- この 3 つを見分けるには追加の診断が必要（相談中）
 
 ### 25 秒保持の実際の動き（[事実]）
 - JS 側 `refreshMinimumRealTime()` が、ページ内か同一オリジン iframe 内にマーカー付きの要素を**最初に見つけた時刻**から 25 秒を数える（広告開始時刻からではない）
@@ -128,3 +147,4 @@
 
 - v1.10.0（引き継ぎ時点）: 問題ファミリーの 25 秒保持、指紋による短時間のログ再接続
 - 2026-11-30: NOTES.md 作成（コードの変更なし）
+- 2026-11-30: ログ 3 本（成功 / ねこ / toby）を見て、Luna プレイアブルの状況を追記（コードの変更なし）
